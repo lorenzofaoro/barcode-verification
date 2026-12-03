@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "barcode-verifier"
+version = "1.0.0"
+description = "Print-quality verification of linear barcodes according to ISO/IEC 15416 (classical image processing)"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "Lorenzo" }]
+dependencies = [
+    "numpy>=1.22",
+    "opencv-python-headless>=4.6",
+    "pandas>=1.4",
+    "matplotlib>=3.5",
+    "openpyxl>=3.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7", "jupyter", "nbconvert"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
