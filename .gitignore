@@ -1,0 +1,20 @@
+# Datalogic dataset: not redistributed, see notebooks/dataset/README.md
+notebooks/dataset/*
+!notebooks/dataset/README.md
+
+# file written when the notebook is run (the reference copy is in results/)
+notebooks/risultati_verifica.xlsx
+
+# Python / Jupyter
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+~$*.xlsx
