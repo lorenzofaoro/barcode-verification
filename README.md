@@ -5,130 +5,153 @@ image processing (no deep learning). Given an image containing a barcode, the sy
 finds the symbol, rectifies it, measures its geometry, samples 10 scan reflectance
 profiles and grades them according to **ISO/IEC 15416**.
 
-Project for the course *Image Processing and Computer Vision M*. Dataset and reference
-measurements by Datalogic.
+Project for the course *Image Processing and Computer Vision M*.
+Dataset and reference measurements by Datalogic.
 
-![Results on the whole dataset](results/figures/overview_all_images.jpg)
-*Green: bounding box with quiet zone (X above/below, 10X left/right). Cyan: minimum-height
-box without digits. Red: the 10 scan lines. Title: overall symbol grade.*
+All the work is in one executed Jupyter notebook,
+[`notebooks/barcode_verification.ipynb`](notebooks/barcode_verification.ipynb)
+(text and comments in Italian). It explains every step and every interpretation choice,
+with references to the lecture slides and to the AIM *Layman's Guide to Bar Code Print
+Quality Documents* (guide-barcode).
+
+> The figures that show the Datalogic images have been removed from the notebook,
+> because the dataset is not redistributed. Run the notebook with the dataset to see them.
 
 ## What it computes
 
-For every image (UPC-A, EAN-13, GS1-128, Code 39, Code 128, Interleaved 2 of 5):
+For every image of the dataset (UPC-A, EAN-13, GS1-128, Code 39, Code 128,
+Interleaved 2 of 5) the notebook implements the nine steps of the project specification:
 
-| Step | Output |
-|---|---|
-| 1 | First and last bar of the symbol |
-| 2 | Orientation of the barcode; image rotated so that bars are vertical |
-| 3 | X dimension (thinnest bar, px) |
-| 4 | Bounding box with quiet zone: vertices and centre |
-| 5 | Barcode height = minimum bar height |
-| 6 | 10 evenly spaced scan lines in the box without text |
-| 7 | Per scan line: number of edges, **Rmin, Symbol Contrast, ECmin, Modulation, Defects** and their A-F grades |
-| 8 | Overall symbol grade |
-| 9 | Excel/CSV report, including the bar/space sequence in X units |
-| opt. | Behaviour of all parameters under Gaussian noise |
+| Step | Output | Notebook section |
+|---|---|---|
+| 1 | Localisation of the symbol, first and last bar | 1, 3 |
+| 2 | Orientation; image rotated so that the bars are vertical | 2 |
+| 3 | X dimension (thinnest bar, px, sub-pixel) | 5 |
+| 4 | Bounding box with quiet zone: vertices and centre in the original image | 7 |
+| 5 | Barcode height = minimum bar height | 6 |
+| 6 | 10 evenly spaced scan lines in the box without digits | 8 |
+| 7 | Per scan line: number of edges, **Rmin, Symbol Contrast, ECmin, Modulation, Defects** and their A-F grades | 11, 12 |
+| 8 | Overall symbol grade | 13 |
+| 9 | Excel output file, including the bar/space sequence in X units | 16 |
+| opt. | Behaviour of the parameters under Gaussian noise | Part 4 |
+
+Decode and Decodability are not computed, as the specification requires (grade A).
 
 ## Pipeline
 
 ```
-image -> structure-tensor score (Harris M, normalised gradients) -> Otsu -> opening -> labelling
-      -> blob orientation -> rotation (bilinear, backward mapping)
-      -> column profile -> first/last bar -> X dimension -> bounding box -> height -> 10 scan lines
-      -> per scan line: GT = Rmin + SC/2, edges, EC, MOD, ERN -> grades -> overall grade
+image -> Gaussian smoothing + Sobel -> structure tensor (Harris M) -> bar score
+      -> Otsu -> morphological opening -> labelling -> blob + minimum enclosing rectangle
+      -> orientation from the summed tensor -> rotation (bilinear, backward mapping)
+      -> column profile (75th percentile) -> first/last bar
+      -> sub-pixel bar edges -> X dimension -> height -> bounding box -> 10 scan lines
+      -> per scan line: R = 100 I/255, GT = Rmin + SC/2, edges, EC, MOD, ERN -> grades
+      -> mean of the 10 scan-line grades -> overall grade
 ```
 
-Each step and every interpretation choice (X dimension, quiet-zone intrusions, ERN,
-measuring aperture) is explained, with references to the lecture slides, in
-[`docs/method.md`](docs/method.md). The notebook
-[`notebooks/barcode_verification.ipynb`](notebooks/barcode_verification.ipynb) walks
-through all the steps with figures.
+Main design choices (all discussed in the notebook):
 
-![Scan reflectance profile](results/figures/profile_UPC17.png)
+- **X dimension**: median width of the narrow bars instead of the literal minimum, which
+  a single defect or a deliberately thinned bar can halve (`I25-DEFECTS`, `C39_*LOW`).
+  The literal minimum is also reported.
+- **Quiet-zone notches**: in five master images the reference notches of the test chart
+  fall inside the 10X quiet zone. For the parameters the quiet zone stops one X before
+  them; the output file reports the quiet zone actually used.
+- **Element non-uniformity (ERN)**: highest internal local peak minus lowest valley of the
+  element, so that the edge transitions are not counted as defects.
+- **Measuring aperture**: simulated as a disc filter and compared with the TestChart;
+  raw pixels (aperture 0) give the best agreement and are used.
 
 ## Results
 
-Validation against the Datalogic TestChart (one value per symbol, compared with the mean
-of the 10 scan lines):
+Overall grades on the 52 images: **24 A, 8 B, 7 C, 10 D, 3 F**. Localisation succeeds
+on all 52 images (residual tilt after rotation: mean 0.02 deg, max 0.11 deg), and the
+number of edges per scan line matches the bars found on all 52.
 
-| Parameter | Images | Same grade as reference | Mean abs. error | Correlation |
+### Validation against the Datalogic TestChart
+
+One value per symbol (mean of the 10 scan lines) compared with the verifier values:
+
+| Parameter | Images | Same grade as reference | Mean error | Mean abs. error |
 |---|---|---|---|---|
-| Symbol Contrast | 52 | **52 / 52** | 3.2 | 0.96 |
-| Modulation | 52 | **45 / 52** | 10.1 | 0.96 |
-| Defects | 49 | **41 / 49** | 2.7 | 0.97 |
+| Symbol Contrast | 52 | **52 / 52** | +1.7 | 3.3 |
+| Modulation | 52 | **44 / 52** | -10.6 | 10.8 |
+| Defects | 49 | **42 / 49** | +3.1 | 4.6 |
 
-![Validation](results/figures/validation_testchart.png)
+![Validation against the TestChart](results/figures/validation_testchart.jpg)
 
-Modulation is about 10 points lower than the reference on every image: optical blur
-lowers the edge contrast of the narrowest elements. The full per-image comparison is in
-`results/validation.csv` and in the *Validation* sheet of the Excel file; the discussion
-is in [`docs/method.md`](docs/method.md#validation-validationpy).
+Modulation is about 10 points lower than the reference on every image: ECmin falls on
+the narrow spaces (5-6 px wide), which do not reach full white because of optical blur
+and ink spread. Since Modulation is a ratio of reflectance differences, no grey-level
+calibration can fix it. Where the TestChart gives Defects = 0 the system still measures
+4-8 points of acquisition noise.
+
+![Scan reflectance profiles with the measured parameters](results/figures/scan_profiles_parameters.jpg)
+*Scan reflectance profiles of UPC06, UPC17 and the UPC-A master: threshold GT, minimum
+edge contrast (orange) and least uniform element (red). Grey: quiet-zone notches excluded.*
 
 ### Sensitivity to noise (optional part)
 
-![Noise study](results/figures/noise_study_UPC01.png)
+![Noise study](results/figures/noise_study_UPC01.jpg)
 
-Adding zero-mean Gaussian noise to UPC#01 *increases* Symbol Contrast (Rmax and Rmin are
-extreme values and move outward), makes Defects grow almost linearly with sigma (it is
-the first parameter to lower the grade) and lowers Modulation; above sigma ~ 30 grey levels
-spurious edges appear and the symbol fails.
+Zero-mean Gaussian noise added to UPC01 (*Master Perfect*), 5 repetitions per sigma,
+on raw pixels and with a 0.5X aperture:
+
+- **Symbol Contrast increases**: Rmax and Rmin are extreme values and move outward.
+- **Defects grows** almost linearly with sigma and **Modulation drops**; both leave
+  grade A at sigma = 10 and the overall grade falls by about one point every 5 grey levels.
+- From sigma = 30 spurious edges appear inside the narrow elements.
+- Geometry (orientation, X dimension) is stable up to sigma = 50.
+- A 0.5X aperture averages the noise: the grade stays at B up to sigma = 20, against
+  sigma ~ 10 on raw pixels.
+
+## Output file
+
+[`results/risultati_verifica.xlsx`](results/risultati_verifica.xlsx), produced by the
+notebook on the whole dataset:
+
+| Sheet | One row per | Content |
+|---|---|---|
+| `Riepilogo` | image | overall grade and mean; X dimension (also the literal minimum); height; orientation; the 4 vertices and the centre of the bounding box; edges per scan line; quiet zone used; bar/space sequence in X units |
+| `Scanline` | image and scan line | row, number of edges, values and grades of all parameters, scan-line grade |
+| `Sequenze` | image and scan line | bar/space sequence of the single scan line |
 
 ## Repository layout
 
 ```
-src/barcode_verifier/
-    localization.py   steps 1-2: structure-tensor score, blob, orientation, rotation
-    geometry.py       steps 1, 3-6: bars, X dimension, bounding box, height, scan lines
-    iso15416.py       steps 7-8: ISO parameters, grades, overall grade
-    pipeline.py       verify(image) -> VerificationResult
-    report.py         step 9: Excel / CSV output
-    validation.py     comparison with the TestChart
-    noise.py          optional noise study
-    visualize.py      figures
-scripts/
-    run_verification.py   process a folder of images
-    noise_study.py        optional part
-notebooks/barcode_verification.ipynb   step-by-step walkthrough (executed)
-data/reference/testchart.csv            TestChart values, normalised and mapped to file names
-results/                                Excel/CSV output, figures, annotated images
-docs/method.md                          method, design choices, validation, limitations
-tests/                                  unit tests and a synthetic end-to-end test
+notebooks/
+    barcode_verification.ipynb   the whole project, executed (Italian)
+    dataset/README.md            where to put the Datalogic images (not included)
+results/
+    risultati_verifica.xlsx      output file (step 9) on the 52 images
+    figures/                     plots taken from the notebook
+requirements.txt
+LICENSE
 ```
 
 ## Usage
 
 ```bash
-git clone https://github.com/<your-user>/barcode-verification.git
+git clone https://github.com/lorenzofaoro/barcode-verification.git
 cd barcode-verification
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
-pip install -e ".[dev]"
+pip install -r requirements.txt
 
-# put the dataset images in data/images/ (see data/README.md), then:
-python scripts/run_verification.py --images data/images --out results
-python scripts/noise_study.py --image data/images/UPC01.jpg --out results
-pytest
+# copy the 52 dataset images into notebooks/dataset/ (see notebooks/dataset/README.md)
+jupyter notebook notebooks/barcode_verification.ipynb
 ```
 
-From Python:
-
-```python
-from barcode_verifier import verify
-
-r = verify("data/images/UPC01.jpg")
-print(r.overall_letter, r.overall_numeric)          # A 4.0
-print(r.geom.x_dim, r.geom.height, r.loc.angle_deg)
-for s in r.scans:
-    print(s.n_edges, s.sc, s.ecmin, s.mod, s.defects, s.letter)
-```
-
-Options: `--aperture` (measuring aperture diameter as a fraction of X, default 0.3; 0 = raw
-pixels).
+Run all cells: the notebook processes the whole dataset and writes
+`risultati_verifica.xlsx` next to itself. The algorithm parameters (`SIGMA`, `WIN`,
+`GAP_K`, `ALTEZZA_MIN`, `APERTURA`) are at the top of the notebook and in the sections
+that use them.
 
 ## Requirements
 
-Python >= 3.9, NumPy, OpenCV, pandas, Matplotlib, openpyxl (see `requirements.txt`).
+Python >= 3.9, NumPy, OpenCV, pandas, Matplotlib, openpyxl, Jupyter
+(see `requirements.txt`).
 
 ## License
 
 Code released under the MIT License. The dataset images and the TestChart belong to
-Datalogic and are not covered by this license.
+Datalogic and are not covered by this license; they are not included in this repository.
